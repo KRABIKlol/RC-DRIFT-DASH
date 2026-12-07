@@ -14,7 +14,7 @@ namespace RCDriftDash
         public DriftCar car;
         public Transform spawn, panel;
         public Camera desktopCamera;
-        public GameObject xrRoot, roomRoot;
+        public GameObject xrRoot;
         public TextMesh title, info;
         public TextMesh[] buttons;
         public BoxCollider[] targets;
@@ -25,7 +25,7 @@ namespace RCDriftDash
         public int gateCount = 8;
         private int expected, lap, lastBeat;
         private float clock, remaining, best, nextDisplay, tipUntil;
-        private bool improved, restartCountdown, rePlace;
+        private bool improved, restartCountdown;
         private string tip;
         private Transform viewer;
         private string Key => (hands.Desktop ? "RCDriftDash.Practice.CartoonCircuit.v2." : "RCDriftDash.CartoonCircuit.v2.") + laps;
@@ -40,7 +40,6 @@ namespace RCDriftDash
             desktopCamera.stereoTargetEye = StereoTargetEyeMask.None;
             Debug.Log(hands.Desktop ? "RC Drift Dash: desktop controls" : "RC Drift Dash: headset controls");
             xrRoot.SetActive(!hands.Desktop);
-            roomRoot.SetActive(!hands.Desktop);
             desktopCamera.gameObject.SetActive(hands.Desktop);
         }
 
@@ -60,7 +59,6 @@ namespace RCDriftDash
             car.gameObject.SetActive(false);
             placement.track.gameObject.SetActive(false);
             hands.gameObject.SetActive(false);
-            rePlace = false;
             clock = 0;
             nextDisplay = 0;
         }
@@ -86,7 +84,7 @@ namespace RCDriftDash
         }
 
         private void OnApplicationPause(bool paused) { if (paused) Pause(); }
-        private void OnApplicationFocus(bool focused) { if (!focused) Pause(); }
+        private void OnApplicationFocus(bool focused) { if (!focused && hands.Desktop) Pause(); }
 
         private void Update()
         {
@@ -95,23 +93,13 @@ namespace RCDriftDash
                 ray = desktopCamera.ScreenPointToRay(Mouse.current.position.ReadValue());
             if (State == Phase.Placement)
             {
-                if (!placement.Valid || PointedButton(ray, out _) < 0) placement.Aim(ray, viewer.eulerAngles.y, hands.Desktop);
+                if (!placement.Valid || PointedButton(ray, out _) < 0) placement.Aim(ray, viewer.eulerAngles.y, hands.Desktop, hands.rig.trackingSpace, hands.PointerTracked);
                 if (hands.Desktop)
                     panel.SetPositionAndRotation(new Vector3(0,.25f,.46f) * placement.TrackScale,Quaternion.identity);
                 else
                     panel.SetPositionAndRotation(viewer.position + viewer.forward * .85f + viewer.up * .05f, viewer.rotation);
             }
-            else
-            {
-                hands.Sample();
-                if (!hands.Desktop && !placement.Stable)
-                {
-                    if (State == Phase.Ready || State == Phase.Result) { NewPlacement(); return; }
-                    rePlace = true;
-                    Pause();
-                }
-                if (!hands.Tracked || !hands.Held) Pause();
-            }
+            else hands.Sample();
 
             if (State == Phase.Countdown)
             {
@@ -146,7 +134,8 @@ namespace RCDriftDash
             }
             for (int i=0;i<buttons.Length;i++) buttons[i].color = i==pointed ? Color.yellow : Color.white;
             bool click = hands.Desktop && Mouse.current?.leftButton.wasPressedThisFrame == true;
-            if (hands.Select || (click && pointed>=0))
+            bool canConfirm = State != Phase.Countdown && State != Phase.Driving;
+            if (hands.Select || (hands.RightTriggerDown && (canConfirm || pointed >= 0)) || (click && pointed >= 0))
                 Act(pointed >= 0 ? pointed : 0);
             else if (hands.Alternate) Act(State == Phase.Driving || State==Phase.Countdown ? 0 : 1);
             if (hands.Desktop && Keyboard.current?.rKey.wasPressedThisFrame == true && State != Phase.Placement) Ready();
@@ -166,9 +155,8 @@ namespace RCDriftDash
             nextDisplay = 0;
             if (State == Phase.Placement)
             {
-                if (button == 1 && !hands.Desktop) { placement.Reload(); return; }
-                if (button != 0 || !placement.Valid || !hands.Tracked) return;
-                placement.Confirm(hands.Desktop);
+                if (button != 0 || !placement.Valid || !hands.PointerTracked) return;
+                placement.Confirm();
                 car.gameObject.SetActive(true);
                 hands.gameObject.SetActive(true);
                 hands.Dock(viewer);
@@ -176,11 +164,11 @@ namespace RCDriftDash
                 Ready();
                 return;
             }
-            if (button == 2 || rePlace) { NewPlacement(); return; }
+            if (button == 2) { NewPlacement(); return; }
             if (State == Phase.Result || (button == 1 && State == Phase.Paused)) { Ready(); return; }
             if (State == Phase.Driving || State == Phase.Countdown) { Pause(); return; }
             if (State == Phase.Ready && button == 1) { NewPlacement(); return; }
-            if (!hands.Held || !hands.Tracked || hands.Gas > .08f || hands.Brake > .08f || Mathf.Abs(hands.Steer) > .12f) return;
+            hands.ResetSteering();
             if (State == Phase.Paused && !restartCountdown)
             { State = Phase.Driving; car.SetMotion(true); }
             else { State = Phase.Countdown; remaining = 3; lastBeat = 0; }
@@ -219,12 +207,11 @@ namespace RCDriftDash
             {
                 case Phase.Placement:
                     title.text = "RC DRIFT DASH";
-                    info.text = placement.Loading ? "Загружаем комнату…" : placement.Hint;
-                    a="Установить"; b=hands.Desktop ? "" : "Комната"; break;
+                    info.text = placement.Hint;
+                    a=placement.Valid ? "Установить" : ""; break;
                 case Phase.Ready:
                     title.text="ПОДГОТОВКА";
-                    info.text=hands.Held ? "Руль прямо · отпустите газ и тормоз · A — старт" :
-                        hands.Desktop ? "G — взять руль · Enter — старт" : "Правой рукой зажмите хват рядом с колесом";
+                    info.text=hands.Desktop ? "Enter — старт" : "A или правый курок — старт";
                     a="Старт"; b="Переставить"; break;
                 case Phase.Countdown:
                     title.text=Mathf.Max(1,Mathf.CeilToInt(remaining)).ToString();
@@ -235,9 +222,8 @@ namespace RCDriftDash
                     a="Пауза"; break;
                 case Phase.Paused:
                     title.text="ПАУЗА";
-                    info.text=rePlace ? "Привязка комнаты изменилась. Установите трассу снова." :
-                        "Возьмите руль правой рукой · отпустите газ и тормоз";
-                    a=rePlace ? "Установить" : "Продолжить"; b="На старт"; c="Переставить"; break;
+                    info.text="A или правый курок — продолжить";
+                    a="Продолжить"; b="На старт"; c="Переставить"; break;
                 case Phase.Result:
                     title.text=improved ? "НОВЫЙ РЕКОРД" : "ФИНИШ";
                     info.text=$"Время {time}   ·   Лучшее {pb}"; a="Повторить"; c="Переставить"; break;

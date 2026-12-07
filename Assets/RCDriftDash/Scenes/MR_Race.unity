@@ -1194,7 +1194,6 @@ MonoBehaviour:
   panel: {fileID: 1160631979}
   desktopCamera: {fileID: 1926123492}
   xrRoot: {fileID: 909589444333693216}
-  roomRoot: {fileID: 6274950882026883483}
   title: {fileID: 108892682}
   info: {fileID: 113086059}
   buttons:
@@ -1529,12 +1528,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 42fd7cb8307c5fa4787a71d4dd0d4b7d, type: 3}
   m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.RoomPlacement
-  rooms: {fileID: 7537675174922681704}
   preview: {fileID: 1958624832}
   track: {fileID: 2685313087560704467}
   previewSurface: {fileID: 220462695}
   allowed: {fileID: 2100000, guid: 277c7531afc209c49a41917e78d3ddae, type: 2}
-  blocked: {fileID: 2100000, guid: 248b6805f28220f45a32ba24da0176b7, type: 2}
 --- !u!4 &1662932012
 Transform:
   m_ObjectHideFlags: 0
@@ -2401,7 +2398,7 @@ MonoBehaviour:
   requestRecordAudioPermissionOnStartup: 0
   requestPassthroughCameraAccessPermissionOnStartup: 0
   _localDimming: 1
-  _trackingOriginType: 0
+  _trackingOriginType: 1
   usePositionTracking: 1
   useRotationTracking: 1
   useIPDInPositionTracking: 1
@@ -3054,7 +3051,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &7224999769203471505 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 5847918672117900080, guid: fc8805cb47390c34497e5583c43b9fa2, type: 3}

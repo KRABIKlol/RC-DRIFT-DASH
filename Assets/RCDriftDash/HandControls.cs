@@ -1,5 +1,7 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
+using UnityEngine.InputSystem.XR;
 
 namespace RCDriftDash
 {
@@ -8,7 +10,10 @@ namespace RCDriftDash
         public OVRCameraRig rig;
         public Transform wheel, transmitter;
         [Range(30, 100)] public float wheelTravel = 60f;
-        public bool Held { get; private set; }
+        private const float GrabRadius = .12f;
+        private bool wheelGrabbed;
+        private Vector3 grabAxis;
+        private float lastTwist, wheelAngle;
         public float Steer { get; private set; }
         public float Gas { get; private set; }
         public float Brake { get; private set; }
@@ -17,11 +22,14 @@ namespace RCDriftDash
         public bool Desktop { get; set; }
         public Transform Head => rig.centerEyeAnchor;
         public Ray Pointer => new Ray(rig.rightHandAnchor.position, rig.rightHandAnchor.forward);
-        public bool Tracked => Desktop || (OVRManager.hasInputFocus && OVRManager.tracker.isPositionTracked &&
-            OVRInput.GetControllerPositionTracked(OVRInput.Controller.LTouch) &&
-            OVRInput.GetControllerPositionTracked(OVRInput.Controller.RTouch));
+        public bool PointerTracked => Desktop || OVRInput.GetControllerPositionTracked(OVRInput.Controller.RTouch) ||
+            XRController.rightHand?.isTracked.isPressed == true;
+        public bool RightTriggerDown => !Desktop && (OVRInput.GetDown(OVRInput.RawButton.RIndexTrigger) || RightButton("triggerPressed"));
+        private static bool RightButton(string name) =>
+            XRController.rightHand?.TryGetChildControl<ButtonControl>(name)?.wasPressedThisFrame == true;
+
         public bool Select => Desktop ? Keyboard.current?.enterKey.wasPressedThisFrame == true :
-            OVRInput.GetDown(OVRInput.RawButton.A);
+            (OVRInput.GetDown(OVRInput.RawButton.A) || RightButton("primaryButton"));
         public bool Alternate => Desktop ? Keyboard.current?.pKey.wasPressedThisFrame == true :
             OVRInput.GetDown(OVRInput.RawButton.B);
 
@@ -34,13 +42,14 @@ namespace RCDriftDash
                 var yaw = Quaternion.Euler(0, viewer.eulerAngles.y, 0);
                 transmitter.SetPositionAndRotation(viewer.position + yaw * new Vector3(-.2f, -.28f, .52f), yaw);
             }
-            Drop();
+            ResetSteering();
         }
 
-        public void Drop()
+        public void ResetSteering()
         {
-            Held = false;
-            Steer = Gas = Brake = 0;
+            wheelGrabbed = false;
+            lastTwist = wheelAngle = 0f;
+            Steer = 0f;
             wheel.localRotation = neutralWheel;
         }
 
@@ -49,34 +58,60 @@ namespace RCDriftDash
             if (Desktop)
             {
                 var keyboard = Keyboard.current;
-                if (keyboard == null) { Drop(); return; }
-                if (keyboard.gKey.wasPressedThisFrame) Held = !Held;
-                Gas = Held && keyboard.wKey.isPressed ? 1f : 0f;
-                Brake = Held && keyboard.spaceKey.isPressed ? 1f : 0f;
-                Steer = Held ? (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0) : 0;
+                Gas = keyboard?.wKey.isPressed == true ? 1f : 0f;
+                Brake = keyboard?.spaceKey.isPressed == true ? 1f : 0f;
+                Steer = (keyboard?.dKey.isPressed == true ? 1f : 0f) -
+                    (keyboard?.aKey.isPressed == true ? 1f : 0f);
                 wheel.localRotation = neutralWheel * Quaternion.AngleAxis(-Steer * wheelTravel, Vector3.right);
                 return;
             }
 
-            if (!Tracked) { Drop(); return; }
-            var left = rig.leftHandAnchor;
-            var right = rig.rightHandAnchor;
-            transmitter.SetPositionAndRotation(left.TransformPoint(0, .018f, .026f), left.rotation);
-            bool grip = OVRInput.Get(OVRInput.Button.PrimaryHandTrigger, OVRInput.Controller.RTouch);
-            float reach = Held ? .19f : .11f;
-            if (!grip || Vector3.Distance(right.position, wheel.position) > reach) { Drop(); return; }
+            var leftInput = XRController.leftHand;
+            bool leftTracked = OVRInput.GetControllerPositionTracked(OVRInput.Controller.LTouch) ||
+                leftInput?.isTracked.isPressed == true;
+            Gas = Brake = 0f;
+            if (leftTracked)
+            {
+                var left = rig.leftHandAnchor;
+                transmitter.SetPositionAndRotation(left.TransformPoint(0, .018f, .026f), left.rotation);
+                Gas = Mathf.Max(OVRInput.Get(OVRInput.Axis1D.PrimaryIndexTrigger, OVRInput.Controller.LTouch),
+                    leftInput?.TryGetChildControl<AxisControl>("trigger")?.ReadValue() ?? 0f);
+                Brake = Mathf.Max(OVRInput.Get(OVRInput.Axis1D.PrimaryHandTrigger, OVRInput.Controller.LTouch),
+                    leftInput?.TryGetChildControl<AxisControl>("grip")?.ReadValue() ?? 0f);
+            }
 
-            Quaternion relativeHand = Quaternion.Inverse(transmitter.rotation) * right.rotation;
-            if (!Held) neutralHand = relativeHand;
-            Held = true;
-            Quaternion delta = relativeHand * Quaternion.Inverse(neutralHand);
-            Vector3 axis = neutralWheel * Vector3.right;
-            float twist = Mathf.DeltaAngle(0, 2 * Mathf.Atan2(Vector3.Dot(new Vector3(delta.x, delta.y, delta.z), axis), delta.w) * Mathf.Rad2Deg);
-            twist = Mathf.Clamp(twist, -wheelTravel, wheelTravel);
-            wheel.localRotation = neutralWheel * Quaternion.AngleAxis(twist, Vector3.right);
-            Steer = -Mathf.Sign(twist) * Mathf.InverseLerp(3, wheelTravel, Mathf.Abs(twist));
-            Gas = OVRInput.Get(OVRInput.Axis1D.PrimaryIndexTrigger, OVRInput.Controller.LTouch);
-            Brake = OVRInput.Get(OVRInput.Axis1D.PrimaryHandTrigger, OVRInput.Controller.LTouch);
+            var rightInput = XRController.rightHand;
+            bool gripping = OVRInput.Get(OVRInput.Button.PrimaryHandTrigger, OVRInput.Controller.RTouch) ||
+                rightInput?.TryGetChildControl<ButtonControl>("gripPressed")?.isPressed == true;
+            if (!leftTracked || !PointerTracked || !gripping)
+            {
+                ResetSteering();
+                return;
+            }
+
+            var right = rig.rightHandAnchor;
+            if (!wheelGrabbed)
+            {
+                if ((right.position - wheel.position).sqrMagnitude > GrabRadius * GrabRadius) return;
+                wheelGrabbed = true;
+                neutralHand = right.rotation;
+                // Keep the grab axis fixed so tilting the left-hand transmitter cannot steer.
+                grabAxis = transmitter.rotation * neutralWheel * Vector3.right;
+            }
+
+            Quaternion delta = right.rotation * Quaternion.Inverse(neutralHand);
+            float twist = ReadTwist(delta, grabAxis, lastTwist);
+            wheelAngle = Mathf.Clamp(wheelAngle + Mathf.DeltaAngle(lastTwist, twist), -wheelTravel, wheelTravel);
+            lastTwist = twist;
+            wheel.localRotation = neutralWheel * Quaternion.AngleAxis(wheelAngle, Vector3.right);
+            Steer = -Mathf.Sign(wheelAngle) * Mathf.InverseLerp(3f, wheelTravel, Mathf.Abs(wheelAngle));
+        }
+
+        private static float ReadTwist(Quaternion delta, Vector3 axis, float fallback)
+        {
+            float alongAxis = Vector3.Dot(new Vector3(delta.x, delta.y, delta.z), axis);
+            if (alongAxis * alongAxis + delta.w * delta.w < .000001f) return fallback;
+            return Mathf.DeltaAngle(0f, 2f * Mathf.Atan2(alongAxis, delta.w) * Mathf.Rad2Deg);
         }
     }
 }
