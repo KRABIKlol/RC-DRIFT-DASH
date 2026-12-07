@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.XR.Management;
 
 namespace RCDriftDash
 {
@@ -27,13 +28,17 @@ namespace RCDriftDash
         private bool improved, restartCountdown, rePlace;
         private string tip;
         private Transform viewer;
-        private string Key => (hands.Desktop ? "RCDriftDash.Practice.Harbor.v1." : "RCDriftDash.Harbor.v1.") + laps;
+        private string Key => (hands.Desktop ? "RCDriftDash.Practice.CartoonCircuit.v2." : "RCDriftDash.CartoonCircuit.v2.") + laps;
         public int NextGate => expected;
         public float Elapsed => clock;
 
         private void Awake()
         {
-            hands.Desktop = Application.isEditor && !UnityEngine.XR.XRSettings.isDeviceActive;
+            // Link can have an initialized loader before the headset starts presenting frames.
+            var xrManager = XRGeneralSettings.Instance?.Manager;
+            hands.Desktop = Application.isEditor && xrManager?.activeLoader == null;
+            desktopCamera.stereoTargetEye = StereoTargetEyeMask.None;
+            Debug.Log(hands.Desktop ? "RC Drift Dash: desktop controls" : "RC Drift Dash: headset controls");
             xrRoot.SetActive(!hands.Desktop);
             roomRoot.SetActive(!hands.Desktop);
             desktopCamera.gameObject.SetActive(hands.Desktop);
@@ -42,6 +47,7 @@ namespace RCDriftDash
         private void Start()
         {
             viewer = hands.Desktop ? desktopCamera.transform : hands.Head;
+            if (hands.Desktop) viewer.position *= Mathf.Lerp(1f, placement.TrackScale, .35f);
             best = PlayerPrefs.GetFloat(Key,0);
             if (!float.IsFinite(best) || best < 0) best = 0;
             NewPlacement();
@@ -90,9 +96,10 @@ namespace RCDriftDash
             if (State == Phase.Placement)
             {
                 if (!placement.Valid || PointedButton(ray, out _) < 0) placement.Aim(ray, viewer.eulerAngles.y, hands.Desktop);
-                var yaw = Quaternion.Euler(0,viewer.eulerAngles.y,0);
-                panel.SetPositionAndRotation(viewer.position + yaw * new Vector3(0,.05f,.85f),yaw);
-                if (hands.Desktop) panel.SetPositionAndRotation(new Vector3(0,.25f,.46f),Quaternion.identity);
+                if (hands.Desktop)
+                    panel.SetPositionAndRotation(new Vector3(0,.25f,.46f) * placement.TrackScale,Quaternion.identity);
+                else
+                    panel.SetPositionAndRotation(viewer.position + viewer.forward * .85f + viewer.up * .05f, viewer.rotation);
             }
             else
             {
@@ -122,6 +129,7 @@ namespace RCDriftDash
             {
                 clock += Time.deltaTime;
                 car.throttle = hands.Gas;
+                car.brake = hands.Brake;
                 car.steering = hands.Steer;
                 var local = placement.track.InverseTransformPoint(car.body.position);
                 if (Mathf.Max(Mathf.Abs(local.x), Mathf.Abs(local.z)) > .56f || Mathf.Abs(local.y) > .16f) Ready();
@@ -172,7 +180,7 @@ namespace RCDriftDash
             if (State == Phase.Result || (button == 1 && State == Phase.Paused)) { Ready(); return; }
             if (State == Phase.Driving || State == Phase.Countdown) { Pause(); return; }
             if (State == Phase.Ready && button == 1) { NewPlacement(); return; }
-            if (!hands.Held || !hands.Tracked || hands.Gas > .08f || Mathf.Abs(hands.Steer) > .12f) return;
+            if (!hands.Held || !hands.Tracked || hands.Gas > .08f || hands.Brake > .08f || Mathf.Abs(hands.Steer) > .12f) return;
             if (State == Phase.Paused && !restartCountdown)
             { State = Phase.Driving; car.SetMotion(true); }
             else { State = Phase.Countdown; remaining = 3; lastBeat = 0; }
@@ -215,8 +223,8 @@ namespace RCDriftDash
                     a="Установить"; b=hands.Desktop ? "" : "Комната"; break;
                 case Phase.Ready:
                     title.text="ПОДГОТОВКА";
-                    info.text=hands.Held ? "Руль прямо · отпустите газ · A / Enter — старт" :
-                        hands.Desktop ? "G — взять пульт и руль" : "Возьмите пульт и руль боковыми кнопками хвата";
+                    info.text=hands.Held ? "Руль прямо · отпустите газ и тормоз · A — старт" :
+                        hands.Desktop ? "G — взять руль · Enter — старт" : "Правой рукой зажмите хват рядом с колесом";
                     a="Старт"; b="Переставить"; break;
                 case Phase.Countdown:
                     title.text=Mathf.Max(1,Mathf.CeilToInt(remaining)).ToString();
@@ -228,7 +236,7 @@ namespace RCDriftDash
                 case Phase.Paused:
                     title.text="ПАУЗА";
                     info.text=rePlace ? "Привязка комнаты изменилась. Установите трассу снова." :
-                        "Возьмите оба предмета · руль прямо · отпустите газ";
+                        "Возьмите руль правой рукой · отпустите газ и тормоз";
                     a=rePlace ? "Установить" : "Продолжить"; b="На старт"; c="Переставить"; break;
                 case Phase.Result:
                     title.text=improved ? "НОВЫЙ РЕКОРД" : "ФИНИШ";
@@ -244,6 +252,3 @@ namespace RCDriftDash
         }
     }
 }
-
-
-

@@ -6,15 +6,14 @@ namespace RCDriftDash
     public sealed class HandControls : MonoBehaviour
     {
         public OVRCameraRig rig;
-        public Transform wheel, transmitter, wheelDock, remoteDock;
-        public bool leftHandThrottle;
-        [Range(30,100)] public float wheelTravel = 60f;
-        public bool Held => wheelHeld && remoteHeld;
+        public Transform wheel, transmitter;
+        [Range(30, 100)] public float wheelTravel = 60f;
+        public bool Held { get; private set; }
         public float Steer { get; private set; }
         public float Gas { get; private set; }
-        private bool wheelHeld, remoteHeld;
-        private Quaternion previous;
-        private float twist;
+        public float Brake { get; private set; }
+        private Quaternion neutralHand;
+        private Quaternion neutralWheel;
         public bool Desktop { get; set; }
         public Transform Head => rig.centerEyeAnchor;
         public Ray Pointer => new Ray(rig.rightHandAnchor.position, rig.rightHandAnchor.forward);
@@ -26,59 +25,58 @@ namespace RCDriftDash
         public bool Alternate => Desktop ? Keyboard.current?.pKey.wasPressedThisFrame == true :
             OVRInput.GetDown(OVRInput.RawButton.B);
 
+        private void Awake() => neutralWheel = wheel.localRotation;
+
         public void Dock(Transform viewer)
         {
-            var yaw = Quaternion.Euler(0,viewer.eulerAngles.y,0);
-            var side = leftHandThrottle ? -1 : 1;
-            wheelDock.SetPositionAndRotation(viewer.position+yaw*new Vector3(-.18f*side,-.28f,.36f),yaw);
-            remoteDock.SetPositionAndRotation(viewer.position+yaw*new Vector3(.18f*side,-.28f,.36f),yaw);
+            if (Desktop)
+            {
+                var yaw = Quaternion.Euler(0, viewer.eulerAngles.y, 0);
+                transmitter.SetPositionAndRotation(viewer.position + yaw * new Vector3(-.2f, -.28f, .52f), yaw);
+            }
             Drop();
         }
 
         public void Drop()
         {
-            wheelHeld = remoteHeld = false;
-            Steer = Gas = twist = 0;
-            wheel.SetPositionAndRotation(wheelDock.position,wheelDock.rotation);
-            transmitter.SetPositionAndRotation(remoteDock.position,remoteDock.rotation);
+            Held = false;
+            Steer = Gas = Brake = 0;
+            wheel.localRotation = neutralWheel;
         }
 
         public void Sample()
         {
             if (Desktop)
             {
-                var k = Keyboard.current;
-                if (k == null) return;
-                if (k.gKey.wasPressedThisFrame) wheelHeld = remoteHeld = !Held;
-                Gas = Held && k.wKey.isPressed ? 1 : 0;
-                Steer = Held ? (k.dKey.isPressed ? 1 : 0) - (k.aKey.isPressed ? 1 : 0) : 0;
+                var keyboard = Keyboard.current;
+                if (keyboard == null) { Drop(); return; }
+                if (keyboard.gKey.wasPressedThisFrame) Held = !Held;
+                Gas = Held && keyboard.wKey.isPressed ? 1f : 0f;
+                Brake = Held && keyboard.spaceKey.isPressed ? 1f : 0f;
+                Steer = Held ? (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0) : 0;
+                wheel.localRotation = neutralWheel * Quaternion.AngleAxis(-Steer * wheelTravel, Vector3.right);
                 return;
             }
-            var gasHand = leftHandThrottle ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch;
-            var steerHand = leftHandThrottle ? OVRInput.Controller.RTouch : OVRInput.Controller.LTouch;
-            Transform throttlePose = leftHandThrottle ? rig.leftHandAnchor : rig.rightHandAnchor;
-            Transform steerPose = leftHandThrottle ? rig.rightHandAnchor : rig.leftHandAnchor;
-            bool wasHeld = wheelHeld;
-            wheelHeld = Grab(wheel, wheelDock, steerPose, steerHand, wheelHeld);
-            remoteHeld = Grab(transmitter, remoteDock, throttlePose, gasHand, remoteHeld);
-            if (wheelHeld)
-            {
-                if (!wasHeld) { previous = steerPose.rotation; twist = 0; }
-                var delta = Quaternion.Inverse(previous) * steerPose.rotation;
-                twist = Mathf.Clamp(twist - Mathf.DeltaAngle(0, 2*Mathf.Atan2(delta.z,delta.w)*Mathf.Rad2Deg), -wheelTravel, wheelTravel);
-                previous = steerPose.rotation;
-            }
-            Steer = Held ? Mathf.Sign(twist)*Mathf.InverseLerp(3,wheelTravel,Mathf.Abs(twist)) : 0;
-            Gas = Held ? OVRInput.Get(OVRInput.Axis1D.PrimaryIndexTrigger,gasHand) : 0;
-        }
 
-        private static bool Grab(Transform item, Transform dock, Transform hand, OVRInput.Controller side, bool held)
-        {
-            held = OVRInput.Get(OVRInput.Button.PrimaryHandTrigger,side) &&
-                   (held || Vector3.Distance(hand.position, item.position)<.105f);
-            var pose = held ? hand : dock;
-            item.SetPositionAndRotation(pose.position,pose.rotation);
-            return held;
+            if (!Tracked) { Drop(); return; }
+            var left = rig.leftHandAnchor;
+            var right = rig.rightHandAnchor;
+            transmitter.SetPositionAndRotation(left.TransformPoint(0, .018f, .026f), left.rotation);
+            bool grip = OVRInput.Get(OVRInput.Button.PrimaryHandTrigger, OVRInput.Controller.RTouch);
+            float reach = Held ? .19f : .11f;
+            if (!grip || Vector3.Distance(right.position, wheel.position) > reach) { Drop(); return; }
+
+            Quaternion relativeHand = Quaternion.Inverse(transmitter.rotation) * right.rotation;
+            if (!Held) neutralHand = relativeHand;
+            Held = true;
+            Quaternion delta = relativeHand * Quaternion.Inverse(neutralHand);
+            Vector3 axis = neutralWheel * Vector3.right;
+            float twist = Mathf.DeltaAngle(0, 2 * Mathf.Atan2(Vector3.Dot(new Vector3(delta.x, delta.y, delta.z), axis), delta.w) * Mathf.Rad2Deg);
+            twist = Mathf.Clamp(twist, -wheelTravel, wheelTravel);
+            wheel.localRotation = neutralWheel * Quaternion.AngleAxis(twist, Vector3.right);
+            Steer = -Mathf.Sign(twist) * Mathf.InverseLerp(3, wheelTravel, Mathf.Abs(twist));
+            Gas = OVRInput.Get(OVRInput.Axis1D.PrimaryIndexTrigger, OVRInput.Controller.LTouch);
+            Brake = OVRInput.Get(OVRInput.Axis1D.PrimaryHandTrigger, OVRInput.Controller.LTouch);
         }
     }
 }

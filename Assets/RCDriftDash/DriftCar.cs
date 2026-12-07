@@ -10,7 +10,16 @@ namespace RCDriftDash
         public float acceleration = 1.45f, maxSpeed = .70f, steeringRate = 285f;
         public AudioSource motor, skid, impact;
         public bool driving;
-        public float throttle, steering;
+        public float throttle, brake, steering;
+        private bool touchingBarrier;
+        private Quaternion heading;
+
+        private void Awake()
+        {
+            // Heading is controlled by the steering input. Collision impulses still affect translation.
+            body.constraints |= RigidbodyConstraints.FreezeRotation;
+            body.maxAngularVelocity = 0f;
+        }
         private float lastImpact;
 
         public void Park(Transform start)
@@ -24,28 +33,41 @@ namespace RCDriftDash
         public void SetMotion(bool enabled)
         {
             driving = enabled;
+            heading = body.rotation;
             if (!body.isKinematic)
             {
                 body.linearVelocity = Vector3.zero;
                 body.angularVelocity = Vector3.zero;
             }
             body.isKinematic = !enabled;
-            throttle = steering = 0;
+            throttle = brake = steering = 0;
+            touchingBarrier = false;
         }
 
         private void FixedUpdate()
         {
             if (!driving) return;
-            Vector3 v = body.linearVelocity;
-            float forward = Vector3.Dot(v, transform.forward);
-            float lateral = Vector3.Dot(v, transform.right);
-            float grip = Mathf.Lerp(9f, 4f, Mathf.Abs(steering) * Mathf.Clamp01(v.magnitude / maxSpeed));
-            float thrust = throttle * acceleration - forward * (.95f + (1 - throttle) * 2f);
-            body.AddForce(transform.forward * thrust - transform.right * lateral * grip, ForceMode.Acceleration);
-            body.linearVelocity = Vector3.ClampMagnitude(v, maxSpeed);
-            body.MoveRotation(body.rotation * Quaternion.Euler(0, steering * steeringRate *
-                Mathf.Clamp(forward / .34f, -.6f, 1f) * Time.fixedDeltaTime, 0));
-            foreach (var wheel in wheels) wheel.Rotate(Vector3.up, forward * 4300f * Time.fixedDeltaTime);
+            float dt = Time.fixedDeltaTime;
+            Vector3 forwardAxis = heading * Vector3.forward;
+            Vector3 rightAxis = heading * Vector3.right;
+            Vector3 velocity = body.linearVelocity;
+            float forward = Vector3.Dot(velocity, forwardAxis);
+            float lateral = Vector3.Dot(velocity, rightAxis);
+            float braking = Mathf.Clamp01(brake);
+            float gas = Mathf.Clamp01(throttle) * (1f - braking);
+            float grip = Mathf.Lerp(9f, 4f, Mathf.Abs(steering) * Mathf.Clamp01(velocity.magnitude / maxSpeed));
+            forward = Mathf.MoveTowards(forward, 0f, braking * 2.8f * dt);
+            forward += (gas * acceleration - forward * (.95f + (1f - gas) * 2f)) * dt;
+            lateral = Mathf.MoveTowards(lateral, 0f, (Mathf.Abs(lateral) * grip + braking) * dt);
+            body.linearVelocity = Vector3.ClampMagnitude(forwardAxis * forward + rightAxis * lateral, maxSpeed);
+            float steerGain = Mathf.Clamp01(Mathf.Abs(forward) / .16f);
+            if (touchingBarrier && gas > .15f && braking < .1f)
+                steerGain = Mathf.Max(steerGain, .17f);
+            touchingBarrier = false;
+            heading *= Quaternion.Euler(0f, steering * steeringRate * steerGain * (1f - braking) * dt, 0f);
+            body.angularVelocity = Vector3.zero;
+            body.MoveRotation(heading);
+            foreach (var wheel in wheels) wheel.Rotate(transform.right, forward * 4300f * Time.fixedDeltaTime, Space.World);
         }
 
         private void Update()
@@ -57,10 +79,20 @@ namespace RCDriftDash
 
         private void OnCollisionEnter(Collision hit)
         {
+            OnCollisionStay(hit);
             if (driving && Time.time > lastImpact + .16f && hit.relativeVelocity.magnitude > .09f)
             {
                 lastImpact = Time.time;
                 impact.Play();
+            }
+        }
+        private void OnCollisionStay(Collision hit)
+        {
+            for (int i = 0; i < hit.contactCount; i++)
+            {
+                if (Mathf.Abs(hit.GetContact(i).normal.y) > .5f) continue;
+                touchingBarrier = true;
+                break;
             }
         }
     }

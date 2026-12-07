@@ -9,6 +9,17 @@ namespace RCDriftDash
         public Transform preview, track;
         public Renderer previewSurface;
         public Material allowed, blocked;
+        [SerializeField, Min(.5f)] private float trackScale = 1.7f;
+        private const float EdgeClearance = .02f;
+
+        public float TrackScale => trackScale;
+        private float RequiredWidth => trackScale + 2f * EdgeClearance;
+
+        private void Awake()
+        {
+            track.localScale *= trackScale;
+            preview.localScale *= trackScale;
+        }
         public string Hint { get; private set; }
         public bool Valid { get; private set; }
         public bool Loading { get; private set; }
@@ -42,12 +53,12 @@ namespace RCDriftDash
 
             preview.SetPositionAndRotation(point + Vector3.up * .003f, Quaternion.Euler(0,yaw,0));
             preview.gameObject.SetActive(true);
-            Valid = desktop || Fits(room, candidate, point, preview.rotation);
-            Hint = Valid ? "A — установить трассу" : "Нужна свободная поверхность 1,04 × 1,04 м.";
+            Valid = desktop || Fits(room, candidate, point, preview.rotation, RequiredWidth * .5f);
+            Hint = Valid ? "A — установить трассу" : $"Нужна свободная поверхность {RequiredWidth:0.00} × {RequiredWidth:0.00} м.";
             previewSurface.sharedMaterial = Valid ? allowed : blocked;
         }
 
-        private static bool Fits(MRUKRoom room, MRUKAnchor anchor, Vector3 center, Quaternion rotation)
+        private static bool Fits(MRUKRoom room, MRUKAnchor anchor, Vector3 center, Quaternion rotation, float halfWidth)
         {
             if ((anchor.Label & (MRUKAnchor.SceneLabels.FLOOR | MRUKAnchor.SceneLabels.TABLE)) == 0) return false;
             // Reject concave cutouts even when all four corners are inside.
@@ -55,12 +66,12 @@ namespace RCDriftDash
                 foreach (var vertex in anchor.PlaneBoundary2D)
                 {
                     var local = Quaternion.Inverse(rotation) * (anchor.transform.TransformPoint(vertex) - center);
-                    if (Mathf.Abs(local.x) < .52f && Mathf.Abs(local.z) < .52f) return false;
+                    if (Mathf.Abs(local.x) < halfWidth && Mathf.Abs(local.z) < halfWidth) return false;
                 }
             for (int x=-2; x<=2; x++)
                 for (int z=-2; z<=2; z++)
                 {
-                    var p = center + rotation * new Vector3(x*.26f, 0, z*.26f);
+                    var p = center + rotation * new Vector3(x * halfWidth * .5f, 0, z * halfWidth * .5f);
                     if (!room.Raycast(new Ray(p + Vector3.up*.6f, Vector3.down), .64f, out var hit, out var support)
                         || support != anchor || Mathf.Abs(hit.point.y-center.y) > .012f || hit.normal.y < .97f) return false;
                 }
