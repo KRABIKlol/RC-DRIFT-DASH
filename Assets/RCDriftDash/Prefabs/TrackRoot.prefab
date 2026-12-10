@@ -1648,7 +1648,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e8875ab5ba1516b4d92ad058f50ae37f, type: 3}
   m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.RaceGate
+  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.Checkpoint
   session: {fileID: 0}
   index: 6
 --- !u!1 &537849874862389447
@@ -4697,7 +4697,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e8875ab5ba1516b4d92ad058f50ae37f, type: 3}
   m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.RaceGate
+  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.Checkpoint
   session: {fileID: 0}
   index: 3
 --- !u!1 &1456184268504469758
@@ -7019,7 +7019,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e8875ab5ba1516b4d92ad058f50ae37f, type: 3}
   m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.RaceGate
+  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.Checkpoint
   session: {fileID: 0}
   index: 7
 --- !u!1 &2208356156409124434
@@ -11331,7 +11331,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e8875ab5ba1516b4d92ad058f50ae37f, type: 3}
   m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.RaceGate
+  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.Checkpoint
   session: {fileID: 0}
   index: 0
 --- !u!1 &3813334708517337296
@@ -17808,7 +17808,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e8875ab5ba1516b4d92ad058f50ae37f, type: 3}
   m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.RaceGate
+  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.Checkpoint
   session: {fileID: 0}
   index: 2
 --- !u!1 &6415987176778283066
@@ -18777,7 +18777,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e8875ab5ba1516b4d92ad058f50ae37f, type: 3}
   m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.RaceGate
+  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.Checkpoint
   session: {fileID: 0}
   index: 5
 --- !u!1 &6832823250910021370
@@ -22529,7 +22529,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e8875ab5ba1516b4d92ad058f50ae37f, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.RaceGate
+  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.Checkpoint
   session: {fileID: 0}
   index: 4
 --- !u!1 &7931290341659189355
@@ -22743,7 +22743,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e8875ab5ba1516b4d92ad058f50ae37f, type: 3}
   m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.RaceGate
+  m_EditorClassIdentifier: Assembly-CSharp::RCDriftDash.Checkpoint
   session: {fileID: 0}
   index: 1
 --- !u!1 &7998339497183460855

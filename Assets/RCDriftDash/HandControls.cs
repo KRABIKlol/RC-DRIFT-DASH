@@ -24,6 +24,24 @@ namespace RCDriftDash
         public Ray Pointer => new Ray(rig.rightHandAnchor.position, rig.rightHandAnchor.forward);
         public bool PointerTracked => Desktop || OVRInput.GetControllerPositionTracked(OVRInput.Controller.RTouch) ||
             XRController.rightHand?.isTracked.isPressed == true;
+        public bool TryGetTrackGrip(out Vector3 left, out Vector3 right)
+        {
+            left = right = default;
+            if (Desktop || !PointerTracked) return false;
+            var leftInput = XRController.leftHand;
+            bool leftTracked = OVRInput.GetControllerPositionTracked(OVRInput.Controller.LTouch) ||
+                leftInput?.isTracked.isPressed == true;
+            if (!leftTracked || !GripHeld(OVRInput.Controller.LTouch, leftInput) ||
+                !GripHeld(OVRInput.Controller.RTouch, XRController.rightHand)) return false;
+            left = rig.leftHandAnchor.position;
+            right = rig.rightHandAnchor.position;
+            return true;
+        }
+
+        private static bool GripHeld(OVRInput.Controller controller, XRController input) =>
+            OVRInput.Get(OVRInput.Button.PrimaryHandTrigger, controller) ||
+            input?.TryGetChildControl<ButtonControl>("gripPressed")?.isPressed == true;
+
         public bool RightTriggerDown => !Desktop && (OVRInput.GetDown(OVRInput.RawButton.RIndexTrigger) || RightButton("triggerPressed"));
         private static bool RightButton(string name) =>
             XRController.rightHand?.TryGetChildControl<ButtonControl>(name)?.wasPressedThisFrame == true;
@@ -81,8 +99,7 @@ namespace RCDriftDash
             }
 
             var rightInput = XRController.rightHand;
-            bool gripping = OVRInput.Get(OVRInput.Button.PrimaryHandTrigger, OVRInput.Controller.RTouch) ||
-                rightInput?.TryGetChildControl<ButtonControl>("gripPressed")?.isPressed == true;
+            bool gripping = GripHeld(OVRInput.Controller.RTouch, rightInput);
             if (!leftTracked || !PointerTracked || !gripping)
             {
                 ResetSteering();
@@ -104,7 +121,7 @@ namespace RCDriftDash
             wheelAngle = Mathf.Clamp(wheelAngle + Mathf.DeltaAngle(lastTwist, twist), -wheelTravel, wheelTravel);
             lastTwist = twist;
             wheel.localRotation = neutralWheel * Quaternion.AngleAxis(wheelAngle, Vector3.right);
-            Steer = -Mathf.Sign(wheelAngle) * Mathf.InverseLerp(3f, wheelTravel, Mathf.Abs(wheelAngle));
+            Steer = Mathf.Sign(wheelAngle) * Mathf.InverseLerp(3f, wheelTravel, Mathf.Abs(wheelAngle));
         }
 
         private static float ReadTwist(Quaternion delta, Vector3 axis, float fallback)
